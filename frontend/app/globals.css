@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+/* Тёмная тема через класс .dark на <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Кастомные переменные для тем */
+@theme {
+  --color-gray-950: #0a0a0f;
+}
+
+/* Базовые стили */
+body {
+  @apply antialiased;
+}
+
+/* Плавные переходы при смене темы */
+* {
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.2s ease;
+}
+
+/* Исключения для элементов, где переход мешает */
+input, textarea, select {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* React Flow в тёмной теме */
+.dark .react-flow__controls {
+  background-color: #1f2937;
+  border-color: #374151;
+}
+
+.dark .react-flow__controls-button {
+  background-color: #1f2937;
+  color: #e5e7eb;
+  border-color: #374151;
+}
+
+.dark .react-flow__controls-button:hover {
+  background-color: #374151;
+}
+
+.dark .react-flow__minimap {
+  background-color: #1f2937;
+  border-color: #374151;
+}
+
+.dark .react-flow__edge-path {
+  stroke: #4b5563;
+}
+
+.dark .react-flow__handle {
+  background-color: #3b82f6;
+  border-color: #1f2937;
+}
+
+.dark .react-flow__background {
+  background-color: #0f172a;
+}
+
+/* Скроллбары */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 4px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #4b5563;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #6b7280;
+}
