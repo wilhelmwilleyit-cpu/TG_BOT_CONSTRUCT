@@ -1,85 +1,102 @@
+import logging
+import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
-
-from app.database import engine, Base
-
-from app.bot_runner import bot_manager
 from fastapi.staticfiles import StaticFiles
 
-import asyncio
-from app.database import SessionLocal
+from app.database import engine, Base, SessionLocal
+from app.bot_runner import bot_manager
 from app.subscription import check_expired_subscriptions
-from app.routers import users, bots, nodes, blocks, plans, promo, referrals, admin , tickets
+from app.routers import users, bots, nodes, blocks, plans, promo, referrals, admin, tickets
+
+# 1. Настройка логирования (заменяет print)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    handlers=[
+        logging.StreamHandler(),  # Вывод в консоль
+        # logging.FileHandler("platform.log", encoding="utf-8")  # Раскомментируйте для записи в файл
+    ]
+)
+logger = logging.getLogger(__name__)
+
 
 async def periodic_subscription_check():
-    """Периодическая проверка истёкших подписок"""
+    """Периодическая проверка истёкших подписок (каждый час)"""
     while True:
         try:
+            # Ждем 1 час перед проверкой (или можно поставить 60 для тестов)
+            await asyncio.sleep(3600) 
+            
             db = SessionLocal()
-            count = check_expired_subscriptions(db)
-            if count > 0:
-                print(f"⏰ Автоматически истекло подписок: {count}")
-            db.close()
+            try:
+                count = check_expired_subscriptions(db)
+                if count > 0:
+                    logger.info(f"⏰ Автоматически истекло подписок: {count}")
+            finally:
+                db.close()
+                
+        except asyncio.CancelledError:
+            logger.info("🛑 Фоновая задача проверки подписок корректно отменена")
+            break
         except Exception as e:
-            print(f"❌ Ошибка проверки подписок: {e}")
-        
-        # Проверяем каждый час
-        await asyncio.sleep(3600)
+            logger.error(f"❌ Ошибка в задаче проверки подписок: {e}", exc_info=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("🚀 Платформа запускается...")
-    Base.metadata.create_all(bind=engine)
+    # === ЗАПУСК (STARTUP) ===
+    logger.info("🚀 Платформа запускается...")
     
-    # Запускаем фоновую задачу
+    Base.metadata.create_all(bind=engine)
+    logger.info("✅ База данных инициализирована")
+
+    # Запускаем фоновые задачи
     check_task = asyncio.create_task(periodic_subscription_check())
-    
+    cleanup_task = asyncio.create_task(cleanup_old_user_states())  # 🔑 Новая задача
+    logger.info("✅ Фоновые задачи запущены")
+
     await bot_manager.start_all()
-    print("✅ Платформа готова!")
-    
+    logger.info("✅ Платформа готова к работе!")
+
     yield
+
+    # === ОСТАНОВКА (SHUTDOWN) ===
+    logger.info("👋 Платформа останавливается...")
     
-    print("👋 Платформа останавливается...")
     check_task.cancel()
-    
-    for bot_id in list(bot_manager.active_bots.keys()):
-        await bot_manager.stop_bot(bot_id)
+    cleanup_task.cancel()  # 🔑 Отменяем новую задачу
+    try:
+        await check_task
+        await cleanup_task
+    except asyncio.CancelledError:
+        pass
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup
-    print("🚀 Платформа запускается...")
-    Base.metadata.create_all(bind=engine)
-    await bot_manager.start_all()
-    print("✅ Платформа готова!")
-    
-    yield
-    
-    # Shutdown
-    print("👋 Платформа останавливается...")
-    for bot_id in list(bot_manager.active_bots.keys()):
-        await bot_manager.stop_bot(bot_id)
-
-app = FastAPI(title="Bot Builder Platform", version="1.0.0", lifespan=lifespan)
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Останавливает всех ботов при завершении приложения"""
-    print("🛑 Остановка сервера, завершаю ботов...")
     bot_ids = list(bot_manager.active_bots.keys())
+    logger.info(f"🛑 Остановка {len(bot_ids)} активных ботов...")
     for bot_id in bot_ids:
         await bot_manager.stop_bot(bot_id)
-    print("✅ Все боты остановлены")
+    
+    logger.info("✅ Все процессы корректно завершены")
 
-# CORS
+# Инициализация приложения с переданным lifespan
+app = FastAPI(
+    title="Bot Builder Platform", 
+    version="1.0.0", 
+    lifespan=lifespan
+)
+
+# CORS (ВАЖНО: В продакшене замените "*" на конкретный домен, например "https://mybotplatform.com")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["*"], 
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Подключение роутеров
 app.include_router(admin.router)
 app.include_router(users.router)
 app.include_router(bots.router)
@@ -88,13 +105,43 @@ app.include_router(blocks.router)
 app.include_router(plans.router)
 app.include_router(promo.router)
 app.include_router(referrals.router)
-
 app.include_router(tickets.router)
+
+# Раздача статических файлов (загруженные пользователями файлы)
 app.mount("/files", StaticFiles(directory="uploads"), name="files")
 
+async def cleanup_old_user_states():
+    """Очищает старые состояния пользователей (старше 1 часа)"""
+    from app.models import UserState
+    from datetime import datetime, timedelta
+    
+    while True:
+        try:
+            await asyncio.sleep(3600)  # Проверяем каждый час
+            
+            db = SessionLocal()
+            try:
+                # Удаляем состояния старше 1 часа
+                cutoff_time = datetime.utcnow() - timedelta(hours=1)
+                deleted_count = db.query(UserState).filter(
+                    UserState.updated_at < cutoff_time
+                ).delete()
+                
+                db.commit()
+                
+                if deleted_count > 0:
+                    logger.info(f"🧹 Очищено {deleted_count} старых состояний пользователей")
+            finally:
+                db.close()
+                
+        except asyncio.CancelledError:
+            logger.info("🛑 Задача очистки состояний отменена")
+            break
+        except Exception as e:
+            logger.error(f"❌ Ошибка очистки состояний: {e}", exc_info=True)
 @app.get("/")
 def root():
-    return {"message": "Bot Builder Platform API"}
+    return {"message": "Bot Builder Platform API is running"}
 
 
 @app.get("/status")

@@ -5,7 +5,22 @@ import enum
 
 from app.database import Base
 
-
+class UserState(Base):
+    """Состояние ожидания ввода от пользователя"""
+    __tablename__ = "user_states"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    bot_id = Column(Integer, ForeignKey("bots.id"))
+    user_id = Column(String)  # Telegram ID
+    waiting_for = Column(String)  # Имя переменной, которую ждем
+    next_block_id = Column(Integer, nullable=True)  # Куда перейти после ввода
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Уникальный индекс: один пользователь может иметь только одно состояние в одном боте
+    __table_args__ = (
+        UniqueConstraint('bot_id', 'user_id', name='unique_user_state_per_bot'),
+    )
 class NodeType(str, enum.Enum):
     SCREEN = "screen"
     INPUT = "input"
