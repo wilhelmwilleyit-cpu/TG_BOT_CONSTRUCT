@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from sqlalchemy import or_
 from app.database import get_db
 from app.models import Bot, Block, BlockElement, Variable, BlockLink, User, UserVariable
 from app.auth import get_current_user
@@ -163,6 +164,71 @@ def delete_block(
     db.commit()
     
     print(f"✅ Блок {block_id} удалён")
+    # Находим все элементы бота, у которых в data есть target_block_id == block_id
+    elements_with_refs = db.query(BlockElement).join(Block).filter(
+        Block.bot_id == block.bot_id,
+        BlockElement.data.isnot(None)
+    ).all()
+
+    cleaned_count = 0
+    for el in elements_with_refs:
+        if not isinstance(el.data, dict):
+            continue
+        
+        changed = False
+        
+        # Одиночная кнопка
+        if el.data.get("target_block_id") == block_id:
+            del el.data["target_block_id"]
+            changed = True
+        
+        # Меню кнопок
+        if "buttons" in el.data and isinstance(el.data["buttons"], list):
+            new_buttons = [b for b in el.data["buttons"] if b.get("target_block_id") != block_id]
+            if len(new_buttons) != len(el.data["buttons"]):
+                el.data["buttons"] = new_buttons
+                changed = True
+        
+        # Условие
+        if el.data.get("true_block_id") == block_id:
+            del el.data["true_block_id"]
+            changed = True
+        if el.data.get("false_block_id") == block_id:
+            del el.data["false_block_id"]
+            changed = True
+        
+        # Поле ввода
+        if el.data.get("next_block_id") == block_id:
+            del el.data["next_block_id"]
+            changed = True
+        
+        # Игра
+        if el.data.get("correct_block_id") == block_id:
+            del el.data["correct_block_id"]
+            changed = True
+        if el.data.get("wrong_block_id") == block_id:
+            del el.data["wrong_block_id"]
+            changed = True
+        
+        # Пост, задержка, переменная, счётчик, файл, изображение
+        if el.data.get("next_block_id") == block_id:
+            del el.data["next_block_id"]
+            changed = True
+        
+        # Оплата
+        if el.data.get("success_block_id") == block_id:
+            del el.data["success_block_id"]
+            changed = True
+        if el.data.get("fail_block_id") == block_id:
+            del el.data["fail_block_id"]
+            changed = True
+        
+        if changed:
+            cleaned_count += 1
+
+    if cleaned_count > 0:
+        db.commit()
+        print(f"🧹 Очищено битых ссылок в {cleaned_count} элементах")
     return {"message": "Блок удалён", "id": block_id}
 
 
