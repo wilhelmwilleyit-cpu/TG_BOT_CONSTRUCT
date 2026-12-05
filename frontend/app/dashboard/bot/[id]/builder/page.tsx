@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import ReactFlow, {
   Node, Edge, addEdge, Connection,
@@ -10,6 +10,8 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 import { ArrowLeft, Plus, Play, Trash2, X , Menu} from 'lucide-react';
 import { botsAPI, blocksAPI,plansAPI } from '@/lib/api';
+import { debounce } from '@/lib/debounce'; 
+
 import BlockNode from '@/components/builder/BlockNode';
 import ElementEditor from '@/components/ElementEditor';
 import { Moon, Sun } from 'lucide-react';
@@ -520,15 +522,23 @@ const deleteBlock = async (blockId: number) => {
   }
 };
 
-  const handleNodeDragStop = async (_: any, node: Node) => {
-    try {
-      await blocksAPI.updateBlock(Number(node.id), {
-        position: node.position,
-      });
-    } catch (err) {
-      console.error('Ошибка сохранения позиции:', err);
-    }
-  };
+    // 🔑 Оптимизация: Debounce для сохранения позиции (задержка 500мс)
+  const saveNodePositionDebounced = useMemo(
+    () => debounce(async (nodeId: string, position: any) => {
+      try {
+        await blocksAPI.updateBlock(Number(nodeId), { position });
+        console.log(`✅ Позиция блока ${nodeId} сохранена`);
+      } catch (err) {
+        console.error('Ошибка сохранения позиции:', err);
+      }
+    }, 500), // 500 миллисекунд задержки
+    []
+  );
+
+  const handleNodeDragStop = useCallback((_: any, node: Node) => {
+    // Вызываем debounce-функцию. Запрос уйдет только через 500мс после отпускания мыши.
+    saveNodePositionDebounced(node.id, node.position);
+  }, [saveNodePositionDebounced]);
   // Обработчик ручных соединений (пользователь тянет связь)
   const onConnect = async (connection: Connection) => {
     console.log('🔗 Соединение:', connection);
