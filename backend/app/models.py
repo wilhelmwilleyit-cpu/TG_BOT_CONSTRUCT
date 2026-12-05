@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, JSON, Boolean, ForeignKey, Float, Text, Enum as SQLEnum
+from sqlalchemy import Column, Integer, String, DateTime, JSON, Boolean, ForeignKey, Float, Text, Enum as SQLEnum, UniqueConstraint
 from sqlalchemy.orm import relationship
 from datetime import datetime
 import enum
