@@ -65,25 +65,25 @@ export const botsAPI = {
   },
   
 };
+// === Тарифы ===
 export const plansAPI = {
   getAll: async () => {
     const response = await api.get('/plans/');
     return response.data;
   },
-
   getCurrent: async () => {
     const response = await api.get('/plans/current');
     return response.data;
   },
-
-  subscribe: async (planId: number, promoCode?: string) => {
-    const response = await api.post(`/plans/subscribe/${planId}`, null, {
-      params: promoCode ? { promo_code: promoCode } : {},
-    });
+  subscribe: async (planId: number, period: string = 'monthly') => {
+    const response = await api.post('/plans/subscribe', { plan_id: planId, period });
+    return response.data;
+  },
+  cancel: async () => {
+    const response = await api.post('/plans/cancel');
     return response.data;
   },
 };
-
 export const referralsAPI = {
   getMyCode: async () => {
     const response = await api.get('/referrals/my-code');
@@ -425,9 +425,11 @@ export const ticketsAPI = {
     });
     return response.data;
   },
-
+  
   updateStatus: async (ticketId: number, status: string) => {
     const response = await api.put(`/tickets/${ticketId}/status?status=${status}`);
     return response.data;
   },
+  
 };
+

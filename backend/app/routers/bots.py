@@ -7,8 +7,8 @@ from app.models import Bot, User
 from app.schemas import BotCreate, BotResponse
 from app.auth import get_current_user
 from app.bot_runner import bot_manager
-
 from app.subscription import get_user_plan, check_bot_limit
+
 router = APIRouter(prefix="/bots", tags=["bots"])
 
 
@@ -16,7 +16,8 @@ router = APIRouter(prefix="/bots", tags=["bots"])
 def create_bot(
     bot_data: BotCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)):
+    current_user: User = Depends(get_current_user)
+):
     check_bot_limit(current_user, db)
     # Проверяем, что токен не занят
     existing_bot = db.query(Bot).filter(Bot.telegram_bot_token == bot_data.telegram_bot_token).first()
@@ -38,8 +39,13 @@ def create_bot(
 @router.get("/", response_model=List[BotResponse])
 def get_my_bots(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)):
-    bots = db.query(Bot).filter(Bot.owner_id == current_user.id).all()
+    current_user: User = Depends(get_current_user)
+):
+    # 🔑 Админ видит ВСЕ боты, обычный пользователь — только свои
+    if current_user.is_admin:
+        bots = db.query(Bot).all()
+    else:
+        bots = db.query(Bot).filter(Bot.owner_id == current_user.id).all()
     return bots
 
 
@@ -49,11 +55,14 @@ def get_bot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+    # 🔑 Админ может открыть любой бот по ID
+    if current_user.is_admin:
+        bot = db.query(Bot).filter(Bot.id == bot_id).first()
+    else:
+        bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+        
     if not bot:
         raise HTTPException(status_code=404, detail="Бот не найден")
-    if not current_user.is_admin and bot.owner_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Нет доступа к этому боту")
     return bot
 
 
@@ -63,7 +72,12 @@ def delete_bot(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+    # 🔑 Админ может удалить любой бот
+    if current_user.is_admin:
+        bot = db.query(Bot).filter(Bot.id == bot_id).first()
+    else:
+        bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+        
     if not bot:
         raise HTTPException(status_code=404, detail="Бот не найден")
     
@@ -73,8 +87,17 @@ def delete_bot(
 
 
 @router.post("/{bot_id}/start")
-async def start_bot(bot_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+async def start_bot(
+    bot_id: int, 
+    db: Session = Depends(get_db), 
+    current_user: User = Depends(get_current_user)
+):
+    # 🔑 Админ может запустить любой бот
+    if current_user.is_admin:
+        bot = db.query(Bot).filter(Bot.id == bot_id).first()
+    else:
+        bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+        
     if not bot:
         raise HTTPException(status_code=404, detail="Бот не найден")
     
@@ -92,8 +115,17 @@ async def start_bot(bot_id: int, db: Session = Depends(get_db), current_user: Us
 
 
 @router.post("/{bot_id}/stop")
-async def stop_bot(bot_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+async def stop_bot(
+    bot_id: int, 
+    db: Session = Depends(get_db), 
+    current_user: User = Depends(get_current_user)
+):
+    # 🔑 Админ может остановить любой бот
+    if current_user.is_admin:
+        bot = db.query(Bot).filter(Bot.id == bot_id).first()
+    else:
+        bot = db.query(Bot).filter(Bot.id == bot_id, Bot.owner_id == current_user.id).first()
+        
     if not bot:
         raise HTTPException(status_code=404, detail="Бот не найден")
     
